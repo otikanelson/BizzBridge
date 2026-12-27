@@ -21,6 +21,8 @@ export function errorResponder(err, req, res, _next) {
     return res.status(400).json({ success: false, message: `Invalid ${err.path || 'id'}` });
   }
   if (err?.code === 11000) {
+    // Field names only, never the values
+    console.error('[DUPLICATE]', req.method, req.originalUrl, Object.keys(err.keyPattern || {}).join(', ') || err.message);
     return res.status(409).json({ success: false, message: 'That record already exists' });
   }
   if (err?.type === 'entity.parse.failed') {

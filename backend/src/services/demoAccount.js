@@ -8,15 +8,13 @@ export const demoCustomerEmail = () =>
     process.env.DEMO_CUSTOMER_EMAIL || "demo.customer@bizzbridge.local"
   ).toLowerCase();
 
-/** Creates the demo customer if it doesn't exist; repairs its flags if it does. Touches no other account. */
-export async function ensureDemoCustomer() {
-  const email = demoCustomerEmail();
-  let user = await User.findOne({ email });
+const USERNAME = "demo_customer";
 
-  if (!user) {
-    user = await User.create({
+async function createDemoCustomer(email, username = USERNAME) {
+  try {
+    const user = await User.create({
       email,
-      username: "demo_customer",
+      username,
       // Random, never printed or stored anywhere else: the account can only be opened via demo-login.
       password: crypto.randomBytes(32).toString("hex"),
       role: "customer",
@@ -26,6 +24,33 @@ export async function ensureDemoCustomer() {
       customerLocation: { city: "Lagos", state: "Lagos", lga: "Ikeja" },
     });
     return { user, created: true };
+  } catch (err) {
+    if (err?.code !== 11000) throw err;
+    // Two visitors pressed the button at the same moment: use the account the other one made.
+    const user = await User.findOne({ email, isDemo: true });
+    if (user) return { user, created: false };
+    // The username belongs to an account that isn't the demo one. Leave it alone and pick another.
+    if (username === USERNAME && (await User.exists({ username }))) {
+      return createDemoCustomer(email, `${USERNAME}_${crypto.randomBytes(4).toString("hex")}`);
+    }
+    throw err;
+  }
+}
+
+/** Creates the demo customer if it doesn't exist; repairs its flags if it does. Touches no other account. */
+export async function ensureDemoCustomer() {
+  const email = demoCustomerEmail();
+  let user = await User.findOne({ email });
+
+  if (!user) {
+    // DEMO_CUSTOMER_EMAIL was changed since the account was made: move the account to the new address.
+    user = await User.findOne({ username: USERNAME, isDemo: true, role: "customer" });
+    if (user) {
+      user.email = email;
+      await user.save();
+      return { user, created: false };
+    }
+    return createDemoCustomer(email);
   }
 
   if (user.role !== "customer") {
